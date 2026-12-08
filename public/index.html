@@ -1427,26 +1427,28 @@ function show(){
   document.body.classList.toggle('mid', main === '#sGate' || main === '#sLobby' || main === '#sPick' || main === '#sWait'
     || main === '#sDone' || main === '#sQPick' || main === '#sQDone');
   document.body.classList.toggle('gate', main === '#sGate');
-  placeTalk(main);
+  var moved = placeTalk(main);
   SECTIONS.forEach(function(s){
     var el = $(s), was = !el.classList.contains('hide'), now = want.indexOf(s) >= 0;
     el.classList.toggle('hide', !now);
     if (now && !was) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); }   // 새로 뜨는 판만
   });
+  /* 옮겨 붙인 채팅은 스크롤이 맨 위로 돌아가 있다. 새 화면이 보인 다음에야 높이가 생기니 여기서 맨 끝으로 내린다.
+     (예전엔 숨은 화면에 붙인 채로 내려서 먹히지 않았고, 차례가 바뀔 때마다 채팅이 맨 위 옛말로 올라가 있었다) */
+  if (moved) { var c = $('#qChat'); c.scrollTop = c.scrollHeight; }
   chatLook();
 }
 
-/** 채팅을 지금 화면 아래(옆 판이 있으면 옆 판)로 옮긴다. 방 밖에서는 숨긴다 */
+/** 채팅을 지금 화면 아래(옆 판이 있으면 옆 판)로 옮긴다. 방 밖에서는 숨긴다. 옮겼으면 true */
 function placeTalk(main){
   var talk = $('#talk');
   var inRoom = !!S.room && main && main !== '#sTitle' && main !== '#sGate';
   talk.classList.toggle('hide', !inRoom);
-  if (!inRoom) return;
+  if (!inRoom) return false;
   var sec = $(main), slot = sec.querySelector(':scope > .side') || sec;
-  if (talk.parentNode !== slot) {
-    slot.appendChild(talk);
-    var c = $('#qChat'); c.scrollTop = c.scrollHeight;
-  }
+  if (talk.parentNode === slot) return false;
+  slot.appendChild(talk);
+  return true;
 }
 
 function whoHtml(r, markDone){
@@ -1701,8 +1703,9 @@ function boardHtml(r, plain){
 }
 
 function addChat(m){
-  S.chat = (S.chat || []).concat([{ name:m.name, text:m.text, kind:m.kind }]).slice(-60);
-  renderChat(!m.name || m.name === myChatName());
+  var c = { name:m.name, text:m.text, kind:m.kind };
+  S.chat = (S.chat || []).concat([c]).slice(-60);
+  pushChat(c, !m.name || m.name === myChatName());
   /* 이름 없는 말은 서버가 나한테만 귀띔한 것(아깝다·정답 말하지 말라)이고, 내 이름으로 온 건 내가 친 말이다 */
   if (!m.name || m.name === myChatName()) return;
   if (chatHere() && !chatSeen()) {
@@ -1795,13 +1798,32 @@ function chatBack(){
 }
 document.addEventListener('visibilitychange', chatBack);
 addEventListener('focus', chatBack);
-function renderChat(mine){
+function chatLine(c){
+  var p = document.createElement('p');
+  p.className = c.kind || '';
+  p.innerHTML = (c.name ? '<b>' + esc(c.name) + '</b> ' : '') + esc(c.text);
+  return p;
+}
+/** 통째로 다시 그린다 — 방을 나올 때처럼 처음부터 채울 때만 */
+function renderChat(){
+  var box = $('#qChat');
+  if (!box) return;
+  box.innerHTML = '';
+  (S.chat || []).forEach(function(c){ box.appendChild(chatLine(c)); });
+  box.scrollTop = box.scrollHeight;
+}
+/* 새 말은 한 줄만 덧붙인다(사보타주 addChat 과 같은 꼴). 예전엔 말이 올 때마다 통째로 다시 그려서,
+   60줄이 찬 뒤로는 위로 올려 읽는 동안 글이 한 줄씩 계속 밀려 올라갔다.
+   그래서 60줄 넘는 윗줄은 맨 끝을 따라가고 있을 때만 뺀다 — 읽는 중엔 아무것도 움직이지 않는다 */
+function pushChat(c, mine){
   var box = $('#qChat');
   if (!box) return;
   var atEnd = chatAtEnd(box);
-  box.innerHTML = (S.chat || []).map(function(c){
-    return '<p class="' + (c.kind || '') + '">' + (c.name ? '<b>' + esc(c.name) + '</b> ' : '') + esc(c.text) + '</p>';
-  }).join('');
+  box.appendChild(chatLine(c));
+  if (atEnd || mine) {
+    var ps = box.querySelectorAll('p');
+    for (var i = 0; i < ps.length - 60; i++) box.removeChild(ps[i]);
+  }
   chatFollow(box, atEnd, mine);
 }
 /* 채팅: 위로 올려 읽는 중이면 새 글이 와도 끌어내리지 않는다 (전 게임 공통) */
